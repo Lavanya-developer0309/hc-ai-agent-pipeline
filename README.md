@@ -9,7 +9,7 @@ Everything runs on free tiers: AWS Free plan, Snowflake trial, Ollama, Airflow o
 **Contents:** [The problem](#the-problem-it-solves) · [Big picture](#big-picture) · [The pieces](#the-pieces) ·
 [Where data lives](#where-the-data-lives) · [Journey of one batch](#the-journey-of-one-batch-start-to-finish) ·
 [Inside the agent](#inside-the-agent) · [When things go wrong](#when-things-go-wrong) ·
-[Where to look](#where-to-look-while-it-runs) · [Demo](#demo-in-5-minutes) · [Setup](#setup-from-scratch) ·
+[Where to look](#where-to-look-while-it-runs) · [Latest run](#latest-run-3-dec-2026) · [Demo](#demo-in-5-minutes) · [Setup](#setup-from-scratch) ·
 [Run it](#run-it) · [Tests](#tests) · [Design decisions](#design-decisions) · [Lessons](#lessons-what-went-wrong-and-how-it-was-fixed)
 
 ---
@@ -301,6 +301,20 @@ Quarantine is reversible: move the files back to `incoming/BATCH_x/`, delete `_P
 | **S3 console** | the batch moving `incoming/` → `archive/` or `rejected/` |
 | **Email (SNS)** | one mail per finished run, one per approval request |
 | **Terminal** | `.venv/bin/python -m pipeline.steps` = batches waiting in S3 |
+
+## Latest run (3 Dec 2026)
+BATCH_014 processed end to end by the agent in Airflow (4 min 41 s): every step `ok=True`, finished **LOADED**.
+
+This run used a new Snowflake trial in AWS US West (Oregon) while the S3 bucket stays in Sydney. Snowpipe's
+auto-ingest needs both in the same region, so `.env` has `LOAD_MODE=copy`: the `wait_for_snowpipe` step loads the
+batch itself with `AUDIT.SP_LOAD_RAW_S3` (one COPY per file from the key-based stage) and reads the result from
+`COPY_HISTORY`. `LOAD_MODE=snowpipe` (the default) keeps the original auto-ingest flow.
+
+![Airflow run_agent log for BATCH_014](docs/images/airflow_batch014_loaded.png)
+
+Reconciliation scorecard for the same batch in Snowflake: every entity BALANCED / MATCH.
+
+![BATCH_014 scorecard in Snowflake](docs/images/snowflake_scorecard_batch014.png)
 
 ## Demo in 5 minutes
 1. Start Ollama (`ollama serve`), Airflow (`./run_airflow.sh`) and the web app (`../ai-data-profiling-agent/run.sh`).
