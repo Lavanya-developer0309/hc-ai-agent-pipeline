@@ -21,7 +21,7 @@ def _tool(name, description, **params):
 
 TOOL_SPECS = {
     "check_batch_files": _tool("check_batch_files", "Check every expected source file of the batch is in S3 and not empty."),
-    "wait_for_snowpipe": _tool("wait_for_snowpipe", "Wait until Snowpipe has loaded every file of the batch into RAW (can take a few minutes)."),
+    "wait_for_snowpipe": _tool("wait_for_snowpipe", "Load every file of the batch into RAW (Snowpipe, or a COPY when LOAD_MODE=copy) and wait until it is done (can take a few minutes)."),
     "register_batch": _tool("register_batch", "Register the loaded batch (batch control, load log). Call after Snowpipe has loaded it."),
     "check_load": _tool("check_load", "Check rows were loaded for every file and Snowpipe rejected no more than 1% of rows."),
     "profile_source": _tool("profile_source", "Profile the batch's source data and return the data-quality observations per column."),

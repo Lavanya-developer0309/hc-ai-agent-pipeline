@@ -197,12 +197,18 @@ def _snowpipe_status(batch, conn):
     for f in files:
         table = f"{config.DATABASE}.RAW.{f['RAW_TABLE']}"
         rows = query(f"SELECT COUNT(*) AS N FROM {table} WHERE BATCH_ID = %s", (batch,), conn)[0]["N"]
+        if config.LOAD_MODE == "copy":
+            # COPY run by SP_LOAD_RAW_S3: no pipe, FILE_NAME holds the stage path (.../incoming/<batch>/<file>)
+            where, file_arg = "FILE_NAME LIKE %s AND PIPE_NAME IS NULL", f"%incoming/{batch}/{f['FILE_NAME']}"
+        else:
+            # Snowpipe: path is relative to the pipe's incoming/ folder
+            where, file_arg = "FILE_NAME = %s AND PIPE_NAME IS NOT NULL", f"{batch}/{f['FILE_NAME']}"
         hist = query(f"""SELECT STATUS, ROW_PARSED, ROW_COUNT, ERROR_COUNT, FIRST_ERROR_MESSAGE
                          FROM TABLE({config.DATABASE}.INFORMATION_SCHEMA.COPY_HISTORY(
                               TABLE_NAME => %s, START_TIME => DATEADD('day', -14, CURRENT_TIMESTAMP())))
-                         WHERE FILE_NAME = %s AND PIPE_NAME IS NOT NULL      -- path is relative to the pipe's incoming/ folder
+                         WHERE {where}
                          ORDER BY LAST_LOAD_TIME DESC LIMIT 1""",
-                     (table, f"{batch}/{f['FILE_NAME']}"), conn)
+                     (table, file_arg), conn)
         h = hist[0] if hist else {}
         status.append({"table": f["RAW_TABLE"], "file": f["FILE_NAME"], "rows_in_raw": rows,
                        "snowpipe_status": h.get("STATUS", "NOT RECEIVED"), "rows_parsed": h.get("ROW_PARSED"),
@@ -220,7 +226,17 @@ def refresh_snowpipe(batch):
 
 
 def wait_for_snowpipe(batch, timeout=None):
-    """Wait until Snowpipe has finished every file of the batch. Refreshes once if a file never arrived."""
+    """Wait until Snowpipe has finished every file of the batch. Refreshes once if a file never arrived.
+    LOAD_MODE=copy: load the batch now with SP_LOAD_RAW_S3 (one COPY per file) instead of waiting."""
+    if config.LOAD_MODE == "copy":
+        start = time.time()
+        load = _call("SP_LOAD_RAW_S3", batch)
+        status = snowpipe_status(batch)
+        problems = [f"COPY did not load {s['file']}" for s in status if s["snowpipe_status"] == "NOT RECEIVED"]
+        if not load["ok"]:
+            problems.insert(0, load["message"])
+        return {"step": "wait_for_snowpipe", "batch": batch, "ok": not problems, "seconds": round(time.time() - start),
+                "refreshed": False, "loaded_by": "COPY (SP_LOAD_RAW_S3)", "files": status, "problems": problems}
     timeout = timeout or config.SNOWPIPE_TIMEOUT
     start, refreshed = time.time(), False
     while True:
@@ -240,7 +256,11 @@ def wait_for_snowpipe(batch, timeout=None):
 
 
 def register_batch(batch):
-    """Bookkeeping after Snowpipe (batch control, keyword files, MIG_LOAD_LOG)."""
+    """Bookkeeping after Snowpipe (batch control, keyword files, MIG_LOAD_LOG).
+    LOAD_MODE=copy: SP_LOAD_RAW_S3 already did this during the load, so it is not repeated."""
+    if config.LOAD_MODE == "copy":
+        return {"step": "SP_REGISTER_S3_BATCH", "batch": batch, "ok": True,
+                "message": "Already registered by SP_LOAD_RAW_S3 during the load (batch control, load log)."}
     return _call("SP_REGISTER_S3_BATCH", batch)
 
 
